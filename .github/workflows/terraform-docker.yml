@@ -1,0 +1,82 @@
+name: Terraform Docker CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy-test-destroy:
+    name: Deploy, test, and clean up
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.17.2"
+
+      - name: Show tool versions
+        run: |
+          terraform version
+          docker version
+          docker ps
+
+      - name: Check Terraform formatting
+        run: terraform fmt -check -recursive
+
+      - name: Initialize Terraform
+        run: terraform init -input=false
+
+      - name: Validate Terraform
+        run: terraform validate
+
+      - name: Create deployment plan
+        run: terraform plan -input=false -out=deployment.tfplan
+
+      - name: Apply deployment plan and build custom image
+        run: terraform apply -input=false -auto-approve deployment.tfplan
+
+      - name: Inspect deployed infrastructure
+        run: |
+          docker image inspect cis4930-validation-web:local --format 'Custom image: {{.RepoTags}}'
+          docker ps --format 'table {{.Names}}\t{{.Image}}\t{{.Ports}}\t{{.Status}}'
+          docker network inspect cis4930-app-net --format '{{range .Containers}}{{.Name}} -> {{.IPv4Address}}{{println}}{{end}}'
+
+      - name: Test host access and container-name networking
+        run: |
+          curl --fail --silent --show-error http://127.0.0.1:8080 | grep 'Infrastructure deployed successfully'
+          ./test.sh
+
+      - name: Verify idempotence with a second plan
+        run: |
+          set -o pipefail
+          terraform plan -input=false -detailed-exitcode -no-color | tee no-changes-plan.txt
+          test "${PIPESTATUS[0]}" -eq 0
+
+      - name: Destroy managed infrastructure
+        if: always()
+        run: terraform destroy -input=false -auto-approve
+
+      - name: Verify cleanup
+        if: always()
+        run: |
+          if docker ps -a --format '{{.Names}}' | grep -E '^(web|test-client)$'; then
+            echo 'Managed containers still exist after destroy.' >&2
+            exit 1
+          fi
+          if docker network ls --format '{{.Name}}' | grep -x 'cis4930-app-net'; then
+            echo 'Managed network still exists after destroy.' >&2
+            exit 1
+          fi
+          echo 'PASS: Terraform-managed containers and network were removed.'
+
