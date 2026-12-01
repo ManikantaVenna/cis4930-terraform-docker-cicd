@@ -1,0 +1,30 @@
+# Terraform working data
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+crash.*.log
+.terraformrc
+terraform.rc
+
+# Local values and credentials
+*.tfvars
+*.tfvars.json
+.env
+.env.*
+*.pem
+*.key
+
+# Evidence generated during verification
+evidence/
+
+# Editor and operating-system files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Internal execution notes
+.superpowers/
+
